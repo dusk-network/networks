@@ -2,7 +2,7 @@
 
 All notable changes to this package are listed here. It follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
-## [1.0.0]
+## [0.5.0]
 
 ### Changed
 
@@ -10,7 +10,7 @@ All notable changes to this package are listed here. It follows [Keep a Changelo
 
 ### Removed
 
-- `/account`, `/duskevm`, `/format`, `/gas` and `/sozu`: they're in `@dusk-network/app-core@1.0.0`, under the same subpaths (except unused `aboutWords` from `/format` and `proveNowText` from `/duskevm`, which were removed)
+- `/account`, `/duskevm`, `/format`, `/gas` and `/sozu`: they're in `@dusk-network/app-core@0.21.0`, under the same subpaths (except unused `aboutWords` from `/format` and `proveNowText` from `/duskevm`, which were removed)
 - `/rates`: its estimates are in `@dusk-network/app-core/sozu`
 - `/fixtures/sozu-vectors.json`: the Sozu vectors are among `@dusk-network/app-core`'s tests
 - `bridgeLink`: no app used it
