@@ -1,6 +1,6 @@
 # @dusk-network/networks
 
-What the Dusk apps need to know about each Dusk network, in one place: endpoints, contract IDs, bridge routes, labels and the recipient blocklist, one JSON file per network. It also holds the rules the apps share: Sozu's amounts and reads, what a DuskEVM bridge call does, accounts and their keys, gas, reward-rate estimates, and how amounts, times and IDs are written.
+What the Dusk apps need to know about each Dusk network, in one place: endpoints, contract IDs, bridge routes, labels and the recipient blocklist, one JSON file per network, with the lookups the apps make in them. It holds data only: the rules the apps share (Sozu, DuskEVM's bridge calls, accounts, gas, reward-rate estimates and formats) are in [`@dusk-network/app-core`](https://github.com/dusk-network/app-core).
 
 The web wallet, the wallet extension, the explorer and the bridge use it.
 
@@ -19,24 +19,17 @@ npx jsr add @dusk/networks
 deno add jsr:@dusk/networks
 ```
 
-The entry points are the same on both, under each registry's name: `@dusk-network/networks/format` on npm is `@dusk/networks/format` on JSR.
+The entry points are the same on both, under each registry's name: `@dusk-network/networks/schema.json` on npm is `@dusk/networks/schema.json` on JSR.
 
 ## Entry points
 
 | Import | What it gives |
 |---|---|
-| `@dusk-network/networks` | `networks`, `networkFor(chainId)`, `labelFor(net, id)`, `isBlocked(net, account)`, `blockedReason(net, account)`, `routes(net)`, `routeForAccount(net, account, direction)`, `bridgeLink(net, { route, to })` |
-| `@dusk-network/networks/sozu` | Sozu's fee, stDUSK and minimum rules, its gas, the hub's argument bytes, the reply decoders, `readSozuStatus` and `isSozuCall` |
-| `@dusk-network/networks/rates` | `nativeRateEstimate` and `sozuRateEstimate`, as yearly fractions |
-| `@dusk-network/networks/duskevm` | What a call to DuskEVM's bridge does (`decodeBridgeCall`, `decodeWithdrawal`, `duskRecipientOf`, `bridgeEnvelopeOk`), a deposit's arguments (`encodeDepositArgs`, `depositCall`), its contracts (`duskEvmContracts`, `isBridgeContract`, `evmAddressOf`), when a withdrawal can be claimed (`claimFrom`), whether it can be claimed now (`claimReadiness`), the games a proof can go against (`isEligibleGame`), the contracts' clock, and the claim date in words |
-| `@dusk-network/networks/account` | `isAccount`, `accountToRawKey`, `rawKeyToAccount`, `encodeBase58`, `decodeBase58` |
-| `@dusk-network/networks/gas` | Gas for public transfers, DuskEVM deposits and withdrawals (`withdrawalGasLimit`), and Sozu's |
-| `@dusk-network/networks/format` | `formatTime`, `formatContractId`, `shortAccount`, `formatEvmAddress`, `aboutTime`, `aboutWords`, `durationWords` |
+| `@dusk-network/networks` | `networks`, `networkFor(chainId)`, `labelFor(net, id)`, `isBlocked(net, account)`, `blockedReason(net, account)`, `routes(net)`, `routeForAccount(net, account, direction)` |
 | `@dusk-network/networks/networks/<name>.json` | `mainnet`, `testnet` or `devnet` as data |
 | `@dusk-network/networks/schema.json` | The files' JSON Schema |
-| `@dusk-network/networks/fixtures/sozu-vectors.json` | The Sozu test vectors both wallets run |
 
-Every entry point has its `.d.ts`. There are no runtime dependencies.
+The root and the network files have their `.d.ts`. There are no runtime dependencies and no Node built-ins: the code imports only its own files. The networks are frozen.
 
 ## Using it
 
@@ -44,69 +37,16 @@ Every entry point has its `.d.ts`. There are no runtime dependencies.
 - Find the network by the chain ID the node gives in `/on/node/info` (0 local, 1 mainnet, 2 testnet, 3 devnet), never by hostname. A custom node then gets its network's contracts and labels.
 
 ```js
-import { labelFor, networkFor, routes } from "@dusk-network/networks";
-import { formatTime } from "@dusk-network/networks/format";
+import { isBlocked, labelFor, networkFor, routeForAccount, routes } from "@dusk-network/networks";
 
 const net = networkFor(info.chain_id); // null for a chain there's no file for
 labelFor(net, contractId); // "Sozu relayer", or null
+isBlocked(net, recipient); // the apps don't send to it
 routes(net).filter((route) => route.running);
-formatTime(blockTime); // "Today, 14:05 CET"
+routeForAccount(net, transfer.to, "out"); // the route a transfer to one of the bridge's accounts is on, or null
 ```
 
-Sozu's reads take the app's own `read(contractId, fnName, argBytes)`, so each app keeps its Multicall batcher:
-
-```js
-import { readSozuStatus, sozuStake } from "@dusk-network/networks/sozu";
-
-const status = await readSozuStatus({ read, contracts: net.sozu, account });
-sozuStake(amount, status.pool, status.fees?.deposit); // { fee, worth, stDusk, ok }
-```
-
-`account` is `balance_of`'s argument as the pool's data driver encodes it; leave it out to read no balances.
-
-A stake or an unstake goes from a public account, at the node's gas price:
-
-```js
-import { SOZU_FN, SOZU_GAS, sozuCall } from "@dusk-network/networks/sozu";
-
-const call = sozuCall(status.contracts.pool, SOZU_FN.STAKE, amount); // { contractId, deposit, fnArgs, fnName }
-const { limit, minimum } = SOZU_GAS[call.fnName]; // warn while typing under the minimum
-```
-
-A DuskEVM withdrawal's claim date comes from the chain: the app reads the proof's dispute game on its hub, the Portal's two delays and Dusk's latest block, and `/duskevm` works out the date as the Portal checks a claim:
-
-```js
-import { claimFrom, claimReadiness } from "@dusk-network/networks/duskevm";
-
-const claim = claimFrom({ provenAt, game, portal, tip }); // { at, exact, overdue }: "about" until the game resolves
-claimReadiness({ claim, portalAccepts, tip }).ready; // the Portal's yes counts from the date only
-```
-
-A call to DuskEVM's bridge reads as what it does, on the network's own bridge and route only, and synchronously, so the extension's service worker can show it:
-
-```js
-import { bridgeEnvelopeOk, decodeBridgeCall } from "@dusk-network/networks/duskevm";
-
-const call = decodeBridgeCall(net, { contractId, fnName, args }); // null for any other call
-if (call?.kind === "deposit" && bridgeEnvelopeOk(call, { amount, deposit })) call.recipient; // the DuskEVM address
-if (call?.kind === "claim") call.recipient; // { kind: "account", account } or { kind: "contract", contractId }
-```
-
-An account is checked as a key, as Dusk checks one, and `/account` gives the raw form a contract takes it in:
-
-```js
-import { accountToRawKey, isAccount } from "@dusk-network/networks/account";
-
-isAccount(input); // false for a typo, not just for the wrong length
-const raw = accountToRawKey(account); // 193 bytes, or null for anything but an account
-Uint8Array.of(1, ...raw); // `Account::External`, as Sozu's stDUSK takes it
-```
-
-The bridge takes a route and a Dusk recipient in its link. `bridgeLink` builds it, and gives null while the network's bridge has no published address:
-
-```js
-bridgeLink(net, { route: "migrate", to: account }); // "<bridge>/#/move/migrate?to=<account>", or null
-```
+`networkFor` gives null for a chain there's no file for. The other lookups take a network or its chain ID, and throw a TypeError for anything else.
 
 ## Read at runtime, not from here
 
@@ -119,10 +59,7 @@ The files hold the IDs an app starts from. These change without a release, so th
 
 ## Formats
 
-- Dusk contract IDs are lower-case hex without 0x. EVM addresses carry their EIP-55 checksum.
-- Times are in English, with the locale's clock, a zone name and no seconds unless asked: "Today, 14:05 CET", "26 Oct, 09:12 CET", "Wed 28 Oct 2026, 14:05:09 CET".
-- Accounts and contract IDs are cut to 6 characters at each end, EVM addresses to 0x and 4, and the last 4, with "…".
-- Estimates round up on a scale that reads at a glance ("~15 min", "~10 hours", "~7 days"); durations are whole words, to the minute ("3 days 12 hours").
+Dusk contract IDs are lower-case hex without 0x. EVM addresses carry their EIP-55 checksum. Lux is a decimal string in the files, and a bigint in `routes`.
 
 ## Updating
 

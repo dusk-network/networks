@@ -7,6 +7,7 @@ import { describe, it } from "node:test";
 
 import { networks } from "../src/index.js";
 import { checkNetwork } from "../scripts/lib/check.mjs";
+import { checksumAddress } from "../scripts/lib/eip55.mjs";
 import { decodeAggregate, encodeAggregate, fromHex, toHex } from "../scripts/lib/multicall.mjs";
 import { validate } from "../scripts/lib/schema.mjs";
 import { generate, labelOf, main, merge } from "../scripts/gen-duskevm.mjs";
@@ -165,11 +166,14 @@ describe("check-chain", () => {
   /**
    * A node and a manifest host that answer as `answers` says.
    *
-   * @param {{ hub?: string[], missing?: number, manifest?: Uint8Array }} [answers]
+   * @param {{ hub?: (string | null)[], missing?: number, manifest?: Uint8Array }} [answers]
+   *   `hub` has null for a name the hub has no contract for
    */
   function chain({ hub = names, missing = -1, manifest = MANIFEST } = {}) {
     /** @type {string[]} */
     const asked = [];
+    /** @type {string[]} */
+    const queries = [];
     /** @type {typeof fetch} */
     const fetch = async (input, init) => {
       const url = String(input);
@@ -177,8 +181,10 @@ describe("check-chain", () => {
       asked.push(`${init?.method ?? "GET"} ${url}`);
 
       if (url.endsWith("/aggregate")) {
+        queries.push(toHex(/** @type {Uint8Array} */ (init?.body)));
+
         const results = [
-          ...hub.map((id) => ({ ok: Uint8Array.of(1, ...fromHex(id)) })),
+          ...hub.map((id) => ({ ok: id ? Uint8Array.of(1, ...fromHex(id)) : new Uint8Array(33) })),
           ...Array.from({ length: probes }, (_, i) => ({ error: i === missing ? "DoesNotExist" : "Unknown" })),
         ];
 
@@ -192,11 +198,11 @@ describe("check-chain", () => {
       return new Response(manifest);
     };
 
-    return { asked, fetch };
+    return { asked, fetch, queries };
   }
 
   it("asks one query of the node, and finds the file right", async () => {
-    const { asked, fetch } = chain();
+    const { asked, fetch, queries } = chain();
     /** @type {string[]} */
     const lines = [];
     const problems = await checkNetwork(testnet, { fetch, log: (line) => lines.push(line) });
@@ -208,6 +214,26 @@ describe("check-chain", () => {
       "GET https://testnet.dusk.domains/manifest.json",
     ]);
     assert.ok(lines.includes(`  ${probes} of ${probes} other contracts are on chain`), lines.join("\n"));
+
+    // The hub is asked for "pool", "relayer", "staked-dusk", "substrate" and
+    // "vault" in exact order, each as Sozu's hub data driver encodes the name.
+    const contractHex = toHex(new TextEncoder().encode("contract"));
+    const expectedArgs = [
+      "706f6f6c00000004",
+      "72656c6179657207",
+      "7374616b65642d6475736b000b000000f4ffffff",
+      "73756273747261746500000009000000f4ffffff",
+      "7661756c74000005",
+    ];
+    let cursor = 0;
+
+    for (const arg of expectedArgs) {
+      const needle = `${contractHex}${arg}`;
+      const at = queries[0].indexOf(needle, cursor);
+
+      assert.ok(at >= cursor, `expected ${arg} in order after offset ${cursor}`);
+      cursor = at + needle.length;
+    }
   });
 
   it("asks the chain a route pays out on whether its payout address is an account that has sent transactions", async () => {
@@ -278,18 +304,64 @@ describe("check-chain", () => {
     }
   });
 
-  it("says what differs: another contract named, one gone, a changed manifest", async () => {
+  it("says what differs: another contract named, none named, one gone, a changed manifest", async () => {
     const { fetch } = chain({
-      hub: [names[0].replace(/^../, "ff"), ...names.slice(1)],
+      hub: [names[0].replace(/^../, "ff"), null, ...names.slice(2)],
       manifest: new TextEncoder().encode("another manifest"),
       missing: 1,
     });
     const problems = await checkNetwork(testnet, { fetch, log: () => {} });
 
-    assert.equal(problems.length, 3, problems.join("\n"));
+    assert.equal(problems.length, 4, problems.join("\n"));
     assert.match(problems[0], /names ff.* as "pool"/);
-    assert.match(problems[1], /^contracts\.stake 02.* isn't on chain$/);
-    assert.match(problems[2], /^Dusk Domains manifest/);
+    assert.match(problems[1], /^the hub names nothing as "relayer"/);
+    assert.match(problems[2], /^contracts\.stake 02.* isn't on chain$/);
+    assert.match(problems[3], /^Dusk Domains manifest/);
+  });
+
+  it("rejects malformed hub replies instead of treating them as None", async () => {
+    for (const bad of [new Uint8Array(0), new Uint8Array(32), new Uint8Array(34), Uint8Array.of(2, ...new Uint8Array(32))]) {
+      /** @type {string[]} */
+      const asked = [];
+      /** @type {typeof fetch} */
+      const fetch = async (input, init) => {
+        asked.push(`${init?.method ?? "GET"} ${String(input)}`);
+        const results = [
+          { ok: bad },
+          ...names.slice(1).map((id) => ({ ok: Uint8Array.of(1, ...fromHex(id)) })),
+          ...Array.from({ length: probes }, () => ({ error: "Unknown" })),
+        ];
+
+        return new Response(reply(4_708_251n, results));
+      };
+
+      await assert.rejects(() => checkNetwork(testnet, { fetch, log: () => {} }), RangeError);
+      assert.equal(asked.length, 1);
+    }
+  });
+});
+
+describe("the EIP-55 checksum", () => {
+  it("is EIP-55's own examples, from any case", () => {
+    for (const address of [
+      "0x52908400098527886E0F7030069857D2E4169EE7",
+      "0x8617E340B3D01FA5F11F306F4090FD50E238070D",
+      "0xde709f2102306220921060314715629080e2fb77",
+      "0x27b1fdb04752bbc536007a920d24acb045561c26",
+      "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed",
+      "0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359",
+      "0xdbF03B407c01E7cD3CBea99509d93f8DDDC8C6FB",
+      "0xD1220A0cf47c7B9Be7A2E6BA89F429762e7b9aDb",
+    ]) {
+      assert.equal(checksumAddress(address.toLowerCase()), address);
+      assert.equal(checksumAddress(`0x${address.slice(2).toUpperCase()}`), address);
+    }
+  });
+
+  it("refuses anything but 0x and 20 bytes in hex", () => {
+    for (const address of ["52908400098527886E0F7030069857D2E4169EE7", "0x529084", ` 0x${"ab".repeat(20)}`, `0x${"zz".repeat(20)}`, null]) {
+      assert.throws(() => checksumAddress(/** @type {any} */ (address)), TypeError, String(address));
+    }
   });
 });
 

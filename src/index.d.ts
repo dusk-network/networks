@@ -5,13 +5,12 @@
  *
  * @example
  * ```js
- * import { bridgeLink, labelFor, networkFor, routeForAccount, routes } from "@dusk/networks";
+ * import { labelFor, networkFor, routeForAccount, routes } from "@dusk/networks";
  *
  * const net = networkFor(2); // testnet
  * labelFor(net, "51ced4fad52fc590def2736969c9e3e30013275a996c53714b81d8a08774aa37"); // "Sozu relayer"
- * routes(net).filter((route) => route.running).map((route) => route.id); // ["dusk-to-dusk-evm", "dusk-evm-to-dusk"]
+ * routes(net).filter((route) => route.running).map((route) => route.id); // ["bsc-to-dusk", "dusk-to-bsc", "dusk-to-dusk-evm", "dusk-evm-to-dusk"]
  * routeForAccount(1, transfer.to, "out")?.id; // "dusk-to-bsc": a transfer to the BSC bridge's account
- * bridgeLink(net, { route: "duskevm" }); // "https://bridge.testnet.dusk.network/#/move/duskevm"
  * ```
  *
  * @module
@@ -55,8 +54,6 @@ export type EvmChain = ChainFields &
 /** DuskEVM, the EVM chain that settles on a network. */
 export type DuskEvm = ChainFields &
   Readonly<{
-    /** The chain's name as wallets list it. */
-    name: string;
     /** The DuskEVM adapter's RPC beside the chain's own, which the bridge asks which DuskEVM deposit a Dusk transaction made. */
     l1AdapterUrl: string;
     blockscoutApiUrl: string;
@@ -169,24 +166,11 @@ export declare function routes(net: NetworkRef): ReadonlyArray<Route>;
 /**
  * The route a transfer with one of the bridge's accounts is on: "out", DUSK
  * sent to a service route's account; "in", DUSK received from a migration's
- * payout account. Null for any other account. One account can be both, as
- * BSC's is on mainnet, so the direction picks. Throws a RangeError for any
- * other direction.
+ * payout account. Null for any other account; a RangeError for any other
+ * direction.
  */
 export declare function routeForAccount(
   net: NetworkRef,
   account: string,
   direction: "in" | "out"
 ): Route | null;
-
-/**
- * `<bridge>/#/move/<route>?to=<account>`, with `route` a route's ID
- * ("bsc-to-dusk") or one of the bridge's names: "bsc", "ethereum",
- * "duskevm", "migrate". Null while the bridge has no published address or
- * the network has no such route. Throws on a route name the bridge doesn't
- * know (RangeError), or a `to` that isn't a Dusk account (TypeError).
- */
-export declare function bridgeLink(
-  net: NetworkRef,
-  options: { route: string; to?: string }
-): string | null;

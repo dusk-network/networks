@@ -2,6 +2,19 @@
 
 All notable changes to this package are listed here. It follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.5.0]
+
+### Changed
+
+- The package is the networks alone: the network files, their schema and the lookups in them, with no hashing or codecs. The network files and the schema are 0.4.0's, unchanged
+
+### Removed
+
+- `/account`, `/duskevm`, `/format`, `/gas` and `/sozu`: they're in `@dusk-network/app-core@0.21.0`, under the same subpaths (except unused `aboutWords` from `/format` and `proveNowText` from `/duskevm`, which were removed)
+- `/rates`: its estimates are in `@dusk-network/app-core/sozu`
+- `/fixtures/sozu-vectors.json`: the Sozu vectors are among `@dusk-network/app-core`'s tests
+- `bridgeLink`: no app used it
+
 ## [0.4.0]
 
 ### Removed
