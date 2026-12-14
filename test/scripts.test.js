@@ -216,15 +216,23 @@ describe("check-chain", () => {
     assert.ok(lines.includes(`  ${probes} of ${probes} other contracts are on chain`), lines.join("\n"));
 
     // The hub is asked for "pool", "relayer", "staked-dusk", "substrate" and
-    // "vault", each as Sozu's hub data driver encodes the name.
-    for (const name of [
+    // "vault" in exact order, each as Sozu's hub data driver encodes the name.
+    const contractHex = toHex(new TextEncoder().encode("contract"));
+    const expectedArgs = [
       "706f6f6c00000004",
       "72656c6179657207",
       "7374616b65642d6475736b000b000000f4ffffff",
       "73756273747261746500000009000000f4ffffff",
       "7661756c74000005",
-    ]) {
-      assert.ok(queries[0].includes(`${toHex(new TextEncoder().encode("contract"))}${name}`), name);
+    ];
+    let cursor = 0;
+
+    for (const arg of expectedArgs) {
+      const needle = `${contractHex}${arg}`;
+      const at = queries[0].indexOf(needle, cursor);
+
+      assert.ok(at >= cursor, `expected ${arg} in order after offset ${cursor}`);
+      cursor = at + needle.length;
     }
   });
 
@@ -309,6 +317,27 @@ describe("check-chain", () => {
     assert.match(problems[1], /^the hub names nothing as "relayer"/);
     assert.match(problems[2], /^contracts\.stake 02.* isn't on chain$/);
     assert.match(problems[3], /^Dusk Domains manifest/);
+  });
+
+  it("rejects malformed hub replies instead of treating them as None", async () => {
+    for (const bad of [new Uint8Array(0), new Uint8Array(32), new Uint8Array(34), Uint8Array.of(2, ...new Uint8Array(32))]) {
+      /** @type {string[]} */
+      const asked = [];
+      /** @type {typeof fetch} */
+      const fetch = async (input, init) => {
+        asked.push(`${init?.method ?? "GET"} ${String(input)}`);
+        const results = [
+          { ok: bad },
+          ...names.slice(1).map((id) => ({ ok: Uint8Array.of(1, ...fromHex(id)) })),
+          ...Array.from({ length: probes }, () => ({ error: "Unknown" })),
+        ];
+
+        return new Response(reply(4_708_251n, results));
+      };
+
+      await assert.rejects(() => checkNetwork(testnet, { fetch, log: () => {} }), RangeError);
+      assert.equal(asked.length, 1);
+    }
   });
 });
 

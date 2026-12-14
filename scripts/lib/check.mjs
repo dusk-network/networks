@@ -93,7 +93,11 @@ export async function checkNetwork(network, { fetch = globalThis.fetch, log = co
     }
 
     // An `Option<ContractId>`: a tag, 0 for none or 1, then the ID's 32 bytes.
-    const named = result.ok.length === 33 && result.ok[0] === 1 ? toHex(result.ok.subarray(1)) : null;
+    if (result.ok.length !== 33 || result.ok[0] > 1) {
+      throw new RangeError("A contract ID reply is a tag and 32 bytes");
+    }
+
+    const named = result.ok[0] === 1 ? toHex(result.ok.subarray(1)) : null;
 
     if (named !== want) {
       problems.push(`the hub names ${named ?? "nothing"} as "${name}", the file ${want}`);
