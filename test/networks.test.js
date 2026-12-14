@@ -2,17 +2,8 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
-import { formatEvmAddress } from "../src/format.js";
-import {
-  blockedReason,
-  bridgeLink,
-  isBlocked,
-  labelFor,
-  networkFor,
-  networks,
-  routeForAccount,
-  routes,
-} from "../src/index.js";
+import { blockedReason, isBlocked, labelFor, networkFor, networks, routeForAccount, routes } from "../src/index.js";
+import { checksumAddress } from "../scripts/lib/eip55.mjs";
 import { validate } from "../scripts/lib/schema.mjs";
 
 const read = (/** @type {string} */ path) =>
@@ -63,7 +54,7 @@ describe("the network files", () => {
     for (const network of Object.values(networks)) {
       for (const [path, value] of leaves(network)) {
         if (typeof value === "string" && EVM_ADDRESS.test(value)) {
-          assert.equal(value, formatEvmAddress(value), `${network.name} ${path}`);
+          assert.equal(value, checksumAddress(value), `${network.name} ${path}`);
         }
       }
     }
@@ -331,60 +322,6 @@ describe("routes", () => {
   it("gives the same frozen list each time", () => {
     assert.equal(routes(1), routes(networks.mainnet));
     assert.ok(Object.isFrozen(routes(1)[0].chain));
-  });
-});
-
-describe("bridgeLink", () => {
-  // Any Dusk account: the Ethereum payouts' account.
-  const ACCOUNT =
-    "2427XSRsdBpgBp3TtcYbFXc8NoGXX4pRZNurE1uRcSgsyGTo4yFJz3or2id85xZdGimEREB8ufEuW9UTPoX53r9ns4EsfSuLkzNMyqt4ha34A6T3DbjBKYNowih6YLGW1Zvi";
-  /** A network whose bridge has an address. */
-  const published = (/** @type {import("../src/index.js").Network} */ network) => ({
-    ...network,
-    apps: { ...network.apps, bridge: "https://bridge.example" },
-  });
-
-  it("is null while the bridge has no published address", () => {
-    assert.equal(bridgeLink(networks.devnet, { route: "bsc", to: ACCOUNT }), null);
-    assert.equal(bridgeLink(networks.mainnet, { route: "bsc", to: ACCOUNT }), `https://bridge.dusk.network/#/move/bsc?to=${ACCOUNT}`);
-  });
-
-  it("opens the bridge on a route, and hands over a Dusk recipient", () => {
-    const mainnet = published(networks.mainnet);
-
-    assert.equal(bridgeLink(mainnet, { route: "bsc-to-dusk" }), "https://bridge.example/#/move/bsc-to-dusk");
-    assert.equal(
-      bridgeLink(mainnet, { route: "migrate", to: ACCOUNT }),
-      `https://bridge.example/#/move/migrate?to=${ACCOUNT}`
-    );
-    assert.equal(bridgeLink(mainnet, { route: "ethereum", to: ` ${ACCOUNT} ` }), `https://bridge.example/#/move/ethereum?to=${ACCOUNT}`);
-    assert.equal(bridgeLink(published(networks.testnet), { route: "duskevm" }), "https://bridge.example/#/move/duskevm");
-  });
-
-  it("has no link to a route the network doesn't have", () => {
-    assert.equal(bridgeLink(published(networks.testnet), { route: "ethereum" }), null);
-    assert.equal(bridgeLink(published(networks.mainnet), { route: "dusk-to-dusk-evm" }), null);
-    assert.equal(bridgeLink(published(networks.devnet), { route: "migrate" }), null);
-  });
-
-  it("hands over only a recipient that is a Dusk account, by the schema's rule", () => {
-    const bridge = published(networks.mainnet);
-
-    assert.equal(schema.$defs.account.pattern, "^[1-9A-HJ-NP-Za-km-z]{100,140}$");
-
-    for (const to of ["abc", "1".repeat(99), "1".repeat(141), `${ACCOUNT.slice(0, -1)}0`]) {
-      assert.throws(() => bridgeLink(bridge, { route: "migrate", to }), TypeError, to);
-    }
-
-    for (const to of ["1".repeat(100), "z".repeat(140)]) {
-      assert.equal(bridgeLink(bridge, { route: "migrate", to }), `https://bridge.example/#/move/migrate?to=${to}`);
-    }
-  });
-
-  it("refuses a route the bridge has no name for, and a recipient that isn't base58", () => {
-    assert.throws(() => bridgeLink(published(networks.mainnet), { route: "bcs" }), RangeError);
-    assert.throws(() => bridgeLink(published(networks.mainnet), { route: "toString" }), RangeError);
-    assert.throws(() => bridgeLink(published(networks.mainnet), { route: "bsc", to: "0x12/34" }), TypeError);
   });
 });
 

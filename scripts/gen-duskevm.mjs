@@ -17,7 +17,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { formatEvmAddress } from "../src/format.js";
+import { checksumAddress } from "./lib/eip55.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const NETWORKS = ["mainnet", "testnet", "devnet"];
@@ -109,7 +109,7 @@ export function generate(genesisDir, name, network) {
     if (!/^[0-9a-f]{64}$/.test(id ?? "")) fail(`${name}: ${key} has no contract ID`);
     if (!EVM_ADDRESS.test(evm ?? "")) fail(`${name}: ${key} has no EVM address`);
 
-    contracts[key] = { contractId: id, evmAddress: formatEvmAddress(evm) };
+    contracts[key] = { contractId: id, evmAddress: checksumAddress(evm) };
   }
 
   // The rollup's record of the portal and the system config must be the

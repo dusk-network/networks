@@ -1,6 +1,5 @@
 /**
- * The network files as frozen objects, and a network from its chain ID, for
- * every entry point that takes one.
+ * The network files as frozen objects, and a network from its chain ID.
  *
  * @module
  */

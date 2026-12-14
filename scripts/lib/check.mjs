@@ -5,16 +5,20 @@
 
 import { createHash } from "node:crypto";
 
-import { HUB_NAME_ARGS, decodeContractId } from "../../src/sozu.js";
-import { decodeAggregate, encodeAggregate, fromHex } from "./multicall.mjs";
+import { decodeAggregate, encodeAggregate, fromHex, toHex } from "./multicall.mjs";
 
-/** The hub's name for each fallback in the file. */
+/**
+ * The hub's name for each fallback in the file, and `hub.contract(name)`'s
+ * argument for it: the name as an rkyv 0.7 `String`, as Sozu's hub data
+ * driver encodes it. A name of up to 7 bytes sits inline, with its length in
+ * the last byte; a longer one comes first, then its length and its offset.
+ */
 const HUB_NAMES = Object.freeze({
-  pool: "pool",
-  relayer: "relayer",
-  stDusk: "staked-dusk",
-  substrate: "substrate",
-  vault: "vault",
+  pool: ["pool", "706f6f6c00000004"],
+  relayer: ["relayer", "72656c6179657207"],
+  stDusk: ["staked-dusk", "7374616b65642d6475736b000b000000f4ffffff"],
+  substrate: ["substrate", "73756273747261746500000009000000f4ffffff"],
+  vault: ["vault", "7661756c74000005"],
 });
 
 /** A function no contract has: an existing contract answers "Unknown". */
@@ -58,8 +62,8 @@ export async function checkNetwork(network, { fetch = globalThis.fetch, log = co
   const names = network.sozu ? Object.entries(HUB_NAMES) : [];
   const probes = [...contractsOf(network)];
   const calls = [
-    ...names.map(([, name]) => ({
-      args: fromHex(HUB_NAME_ARGS[/** @type {keyof typeof HUB_NAME_ARGS} */ (name)]),
+    ...names.map(([, [, args]]) => ({
+      args: fromHex(args),
       contractId: /** @type {NonNullable<typeof network.sozu>} */ (network.sozu).hub,
       fnName: "contract",
     })),
@@ -79,7 +83,7 @@ export async function checkNetwork(network, { fetch = globalThis.fetch, log = co
 
   log(`${network.name}: one query of ${calls.length} reads, at block ${height}`);
 
-  names.forEach(([key, name], i) => {
+  names.forEach(([key, [name]], i) => {
     const result = results[i];
     const want = /** @type {Record<string, string>} */ (network.sozu?.fallbacks)[key];
 
@@ -88,7 +92,8 @@ export async function checkNetwork(network, { fetch = globalThis.fetch, log = co
       return;
     }
 
-    const named = decodeContractId(result.ok);
+    // An `Option<ContractId>`: a tag, 0 for none or 1, then the ID's 32 bytes.
+    const named = result.ok.length === 33 && result.ok[0] === 1 ? toHex(result.ok.subarray(1)) : null;
 
     if (named !== want) {
       problems.push(`the hub names ${named ?? "nothing"} as "${name}", the file ${want}`);
