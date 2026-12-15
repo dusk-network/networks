@@ -1,5 +1,8 @@
 # @dusk-network/networks
 
+> [!IMPORTANT]
+> **Moved & Archived:** As of `0.6.0`, `@dusk-network/networks` (npm) and `@dusk/networks` (JSR) are developed and published from [`dusk-network/app-core`](https://github.com/dusk-network/app-core/tree/main/packages/networks). This standalone repository is archived for historical reference (through `0.5.0`).
+
 What the Dusk apps need to know about each Dusk network, in one place: endpoints, contract IDs, bridge routes, labels and the recipient blocklist, one JSON file per network, with the lookups the apps make in them. It holds data only: the rules the apps share (Sozu, DuskEVM's bridge calls, accounts, gas, reward-rate estimates and formats) are in [`@dusk-network/app-core`](https://github.com/dusk-network/app-core).
 
 The web wallet, the wallet extension, the explorer and the bridge use it.
